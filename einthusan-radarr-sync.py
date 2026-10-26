@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from difflib import SequenceMatcher
 
@@ -44,6 +45,9 @@ RADARR_URL = os.environ.get("RADARR_URL", "http://localhost:7878")
 RADARR_API_KEY = os.environ.get("RADARR_API_KEY")
 DOWNLOAD_DIR = Path(os.environ.get("DOWNLOAD_DIR", "/mnt/synology/shyamflix-media/movies"))
 EINTHUSAN_SCRIPT = Path(__file__).parent / "einthusan-dl"
+# Near-miss candidates, kept across runs to judge whether a smarter matcher is needed
+BORDERLINE_LOG = Path(os.environ.get(
+    "BORDERLINE_LOG", Path.home() / "clawd" / "logs" / "einthusan-borderline.jsonl"))
 
 if not RADARR_API_KEY:
     print("❌ RADARR_API_KEY not set. Create a .env file or export the variable.")
@@ -83,6 +87,25 @@ def is_compatible(title: str, year: int | None, match: dict) -> bool:
     if year and match.get("year") and abs(match["year"] - year) > 1:
         return False
     return sequel_numbers(title) == sequel_numbers(match["title"])
+
+
+def log_candidate(reason: str, title: str, year: int | None, lang: str,
+                  match: dict, score: float):
+    """Append a near-miss to BORDERLINE_LOG. Never fails the sync."""
+    entry = {
+        "ts": datetime.now().isoformat(timespec="seconds"),
+        "reason": reason,
+        "radarr": {"title": title, "year": year},
+        "einthusan": {"title": match["title"], "year": match.get("year"),
+                      "lang": lang, "url": match.get("url")},
+        "score": round(score, 3),
+    }
+    try:
+        BORDERLINE_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(BORDERLINE_LOG, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+    except OSError as e:
+        print(f"  ⚠️ Could not write borderline log: {e}")
 
 
 def get_radarr_missing(indian_only: bool = True) -> list[dict]:
@@ -129,7 +152,8 @@ def get_radarr_missing(indian_only: bool = True) -> list[dict]:
     return missing
 
 
-def search_einthusan(title: str, year: int = None, lang: str = "tamil") -> dict | None:
+def search_einthusan(title: str, year: int = None, lang: str = "tamil",
+                     min_score: float = 0.85) -> dict | None:
     """Search Einthusan for a movie, return best match."""
     try:
         result = subprocess.run(
@@ -162,16 +186,22 @@ def search_einthusan(title: str, year: int = None, lang: str = "tamil") -> dict 
         best_score = 0
         
         for match in matches:
-            if not is_compatible(title, year, match):
-                continue
             score = similarity(title, match["title"])
-            
+            if not is_compatible(title, year, match):
+                # Only near-identical titles: a real match the gate wrongly blocked
+                if score >= 0.75:
+                    log_candidate("gate_rejected", title, year, lang, match, score)
+                continue
+
             # Boost score if year matches
             if year and match.get("year") == year:
                 score += 0.3
             elif year and abs(match.get("year", 0) - year) <= 1:
                 score += 0.1
-            
+
+            if 0.6 <= score < min_score:
+                log_candidate("borderline", title, year, lang, match, score)
+
             if score > best_score:
                 best_score = score
                 best = match
@@ -266,7 +296,7 @@ def main():
             search_order.insert(0, radarr_lang)
         
         for lang in search_order:
-            match = search_einthusan(title, year, lang)
+            match = search_einthusan(title, year, lang, args.min_score)
             if match:
                 if best_match is None or match.get("score", 0) > best_match.get("score", 0):
                     best_match = match

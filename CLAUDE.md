@@ -35,6 +35,7 @@ Three independent scripts that chain together via subprocess calls, not imports:
 Shared state between scripts lives on disk, not in memory:
 - Cookies: `~/.config/einthusan/cookies.txt` (Netscape format, `chmod 600`)
 - Saved credentials: `~/.config/einthusan/credentials.json` (`chmod 600`)
+- Near-miss log: `~/clawd/logs/einthusan-borderline.jsonl` (override with `BORDERLINE_LOG`), appended every run. `borderline` = passed the year/sequel gate but scored 0.6–min-score; `gate_rejected` = near-identical title (≥0.75) blocked by the gate. Used to judge whether a smarter matcher is worth it.
 - Radarr config: `.env` file in the repo root (loaded manually via `_load_env()` in `einthusan-radarr-sync.py` — not python-dotenv), see `.env.example` for `RADARR_URL`, `RADARR_API_KEY`, optional `DOWNLOAD_DIR`
 
 ## Key things to know when modifying this code
