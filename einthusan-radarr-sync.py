@@ -64,6 +64,27 @@ def similarity(a: str, b: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
+ROMAN_NUMERALS = {"ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6"}
+
+
+def sequel_numbers(title: str) -> set[str]:
+    """Numbers in a title (digits or roman numerals), e.g. "Jailer 2" -> {"2"}."""
+    words = re.sub(r'[^\w\s]', ' ', title.lower()).split()
+    return {ROMAN_NUMERALS.get(w, w) for w in words if w.isdigit() or w in ROMAN_NUMERALS}
+
+
+def is_compatible(title: str, year: int | None, match: dict) -> bool:
+    """Hard checks that fuzzy scoring can't express.
+
+    "Jailer 2" (2026) scored 0.86 against "Jailer" (2023) and the first film got
+    downloaded as the sequel. A different sequel number or a year more than one
+    off (Einthusan years sometimes differ from TMDB by one) is never the same movie.
+    """
+    if year and match.get("year") and abs(match["year"] - year) > 1:
+        return False
+    return sequel_numbers(title) == sequel_numbers(match["title"])
+
+
 def get_radarr_missing(indian_only: bool = True) -> list[dict]:
     """Get missing movies from Radarr.
     
@@ -141,6 +162,8 @@ def search_einthusan(title: str, year: int = None, lang: str = "tamil") -> dict 
         best_score = 0
         
         for match in matches:
+            if not is_compatible(title, year, match):
+                continue
             score = similarity(title, match["title"])
             
             # Boost score if year matches
