@@ -16,16 +16,14 @@ Output: ~/downloads/einthusan/Movie.Name.Year.Lang.WEB-DL.EINTHUSAN.mp4
 import argparse
 import base64
 import json
-import os
 import re
 import subprocess
-import sys
 from pathlib import Path
+from typing import Any
 from urllib.parse import urljoin
 
 import requests
 from bs4 import BeautifulSoup
-
 
 # Configuration
 CONFIG_DIR = Path.home() / ".config" / "einthusan"
@@ -38,7 +36,7 @@ LANGUAGES = ["tamil", "malayalam", "hindi", "telugu", "kannada", "bengali", "mar
 
 
 class EinthusanDownloader:
-    def __init__(self, lang="tamil"):
+    def __init__(self, lang: str = "tamil") -> None:
         self.lang = lang
         self.session = requests.Session()
         self.session.headers["User-Agent"] = (
@@ -47,7 +45,7 @@ class EinthusanDownloader:
         )
         self._load_cookies()
 
-    def _load_cookies(self):
+    def _load_cookies(self) -> None:
         """Load cookies from file if available."""
         if COOKIES_FILE.exists():
             # Parse Netscape cookie file
@@ -58,12 +56,10 @@ class EinthusanDownloader:
                     parts = line.strip().split("\t")
                     if len(parts) >= 7:
                         domain, _, path, secure, expires, name, value = parts[:7]
-                        self.session.cookies.set(
-                            name, value, domain=domain, path=path
-                        )
+                        self.session.cookies.set(name, value, domain=domain, path=path)
             print(f"✓ Loaded cookies from {COOKIES_FILE}")
 
-    def search(self, query: str) -> list[dict]:
+    def search(self, query: str) -> list[dict[str, Any]]:
         """Search for movies on Einthusan."""
         url = f"https://einthusan.tv/movie/results/?lang={self.lang}&query={query}"
         resp = self.session.get(url)
@@ -74,7 +70,7 @@ class EinthusanDownloader:
             title_elem = block.select_one("a.title h3")
             link_elem = block.select_one("a.title")
             if title_elem and link_elem:
-                href = link_elem.get("href", "")
+                href = str(link_elem.get("href", ""))
                 movie_id = re.search(r"/movie/watch/([^/]+)/", href)
                 if movie_id:
                     # Try to get year from info
@@ -84,14 +80,16 @@ class EinthusanDownloader:
                         year_match = re.search(r"(\d{4})", info.get_text())
                         if year_match:
                             year = year_match.group(1)
-                    
-                    results.append({
-                        "id": movie_id.group(1),
-                        "title": title_elem.get_text().strip(),
-                        "year": year,
-                        "url": f"https://einthusan.tv/movie/watch/{movie_id.group(1)}/?lang={self.lang}",
-                    })
-        
+
+                    results.append(
+                        {
+                            "id": movie_id.group(1),
+                            "title": title_elem.get_text().strip(),
+                            "year": year,
+                            "url": f"https://einthusan.tv/movie/watch/{movie_id.group(1)}/?lang={self.lang}",
+                        }
+                    )
+
         # Deduplicate by ID
         seen = set()
         unique = []
@@ -99,10 +97,10 @@ class EinthusanDownloader:
             if r["id"] not in seen:
                 seen.add(r["id"])
                 unique.append(r)
-        
+
         return unique
 
-    def get_download_url(self, movie_url: str) -> dict:
+    def get_download_url(self, movie_url: str) -> dict[str, Any]:
         """Get the actual download URL via AJAX."""
         # Get movie page
         resp = self.session.get(movie_url)
@@ -110,18 +108,18 @@ class EinthusanDownloader:
 
         # Extract required data
         html_elem = soup.find("html")
-        page_id = html_elem.get("data-pageid", "")
-        
+        page_id = html_elem.get("data-pageid", "") if html_elem else ""
+
         video_player = soup.find("section", {"id": "UIVideoPlayer"})
         if not video_player:
             return {"error": "Video player not found - may need login"}
-        
+
         ejpingables = video_player.get("data-ejpingables", "")
         content_title = video_player.get("data-content-title", "Unknown")
-        
+
         # Check if premium page
         is_premium = "PGPremiumMovieWatch" in resp.text
-        
+
         # Get movie info
         summary = soup.find("section", {"id": "UIMovieSummary"})
         year = ""
@@ -150,19 +148,19 @@ class EinthusanDownloader:
 
         try:
             data = resp.json()
-            
+
             # Handle premium redirect
             if data.get("Event") == "redirect" and isinstance(data.get("Data"), str):
                 premium_url = "https://einthusan.tv" + data["Data"]
                 # Recursively get from premium URL
                 return self.get_download_url(premium_url)
-            
+
             # Get EJLinks from response
             if isinstance(data.get("Data"), dict):
                 encoded = data["Data"].get("EJLinks", "")
             else:
                 return {"error": "Unexpected response format"}
-                
+
             if not encoded:
                 return {"error": "No download links in response - may need premium"}
 
@@ -187,7 +185,7 @@ class EinthusanDownloader:
         except Exception as e:
             return {"error": f"Failed to decode: {e}"}
 
-    def _hls_streams(self, url: str) -> list[dict]:
+    def _hls_streams(self, url: str) -> list[dict[str, Any]]:
         """Expand an HLS master playlist, or keep a single media playlist."""
         try:
             response = self.session.get(url, timeout=20)
@@ -200,7 +198,9 @@ class EinthusanDownloader:
         streams = []
         for index, line in enumerate(lines):
             if line.startswith("#EXT-X-STREAM-INF:"):
-                next_url = next((item for item in lines[index + 1:] if not item.startswith("#")), None)
+                next_url = next(
+                    (item for item in lines[index + 1 :] if not item.startswith("#")), None
+                )
                 if next_url:
                     streams.append({"kind": "hls", "url": urljoin(url, next_url)})
         return streams or [{"kind": "hls", "url": url}]
@@ -210,9 +210,21 @@ class EinthusanDownloader:
         """Read the encoded video dimensions without downloading the whole file."""
         try:
             result = subprocess.run(
-                ["ffprobe", "-v", "error", "-select_streams", "v:0",
-                 "-show_entries", "stream=width,height", "-of", "json", url],
-                capture_output=True, text=True, timeout=45,
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream=width,height",
+                    "-of",
+                    "json",
+                    url,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=45,
             )
             if result.returncode == 0:
                 stream = json.loads(result.stdout).get("streams", [{}])[0]
@@ -223,7 +235,7 @@ class EinthusanDownloader:
             pass
         return None
 
-    def select_best_stream(self, url_info: dict) -> dict | None:
+    def select_best_stream(self, url_info: dict[str, Any]) -> dict[str, Any] | None:
         """Choose the highest resolution offered by the MP4 and HLS links."""
         candidates = []
         if url_info.get("mp4_url"):
@@ -240,11 +252,16 @@ class EinthusanDownloader:
         if not probed:
             return None
         # Keep the directly downloadable MP4 when the resolutions are equal.
-        return max(probed, key=lambda item: (
-            item["width"] * item["height"], item["height"], item["kind"] == "mp4"
-        ))
+        return max(
+            probed,
+            key=lambda item: (
+                item["width"] * item["height"],
+                item["height"],
+                item["kind"] == "mp4",
+            ),
+        )
 
-    def download(self, url_info: dict, output_dir: Path = None) -> Path:
+    def download(self, url_info: dict[str, Any], output_dir: Path | None = None) -> Path | None:
         """Download the movie."""
         if "error" in url_info:
             print(f"✗ Error: {url_info['error']}")
@@ -265,42 +282,67 @@ class EinthusanDownloader:
         # Don't assume resolution - premium just means highest available for that movie
         quality = "WEB-DL"
         tier = "Premium" if url_info.get("is_premium") else "Free"
-        
+
         filename = f"{title}"
         if year:
             filename += f".{year}"
         filename += f".{lang}.{quality}.EINTHUSAN.mp4"
-        
+
         output_path = output_dir / filename
         temp_path = output_dir / f"{output_path.stem}.part.mp4"
 
         print(f"📥 Downloading: {url_info['title']} ({year})")
-        print(f"   Tier: {tier}; selected {stream['width']}x{stream['height']} {stream['kind'].upper()}")
+        print(
+            f"   Tier: {tier}; selected {stream['width']}x{stream['height']} {stream['kind'].upper()}"
+        )
         print(f"   Output: {output_path}")
 
         # A partial file may belong to a different stream from an earlier run.
         temp_path.unlink(missing_ok=True)
         if stream["kind"] == "mp4":
             cmd = [
-                "curl", "--fail", "-L", "-o", str(temp_path), stream["url"],
-                "--progress-bar", "--retry", "3", "--retry-delay", "5",
+                "curl",
+                "--fail",
+                "-L",
+                "-o",
+                str(temp_path),
+                stream["url"],
+                "--progress-bar",
+                "--retry",
+                "3",
+                "--retry-delay",
+                "5",
             ]
         else:
             # ffmpeg remuxes the selected HLS rendition without re-encoding it.
-            cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-                   "-i", stream["url"], "-c", "copy", str(temp_path)]
-        
+            cmd = [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-i",
+                stream["url"],
+                "-c",
+                "copy",
+                str(temp_path),
+            ]
+
         try:
             result = subprocess.run(cmd)
         except FileNotFoundError:
             print(f"✗ Download failed: {cmd[0]} is not installed")
             return None
-        if result.returncode == 0 and temp_path.exists() and self._probe_video(str(temp_path)) == (
-            stream["width"], stream["height"]
+        if (
+            result.returncode == 0
+            and temp_path.exists()
+            and self._probe_video(str(temp_path)) == (stream["width"], stream["height"])
         ):
             temp_path.replace(output_path)
             size_mb = output_path.stat().st_size / (1024 * 1024)
-            print(f"✓ Downloaded: {output_path.name} ({size_mb:.1f} MB, {stream['width']}x{stream['height']})")
+            print(
+                f"✓ Downloaded: {output_path.name} ({size_mb:.1f} MB, {stream['width']}x{stream['height']})"
+            )
             return output_path
         else:
             temp_path.unlink(missing_ok=True)
@@ -308,7 +350,7 @@ class EinthusanDownloader:
             return None
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Download movies from Einthusan")
     parser.add_argument("query", nargs="?", help="Movie name to search")
     parser.add_argument("--url", help="Direct Einthusan movie URL")
@@ -334,22 +376,22 @@ def main():
         query = args.search or args.query
         print(f"🔍 Searching for: {query}")
         results = dl.search(query)
-        
+
         if not results:
             print("No results found")
             return
 
         print(f"\nFound {len(results)} result(s):\n")
         for i, r in enumerate(results, 1):
-            year_str = f" ({r['year']})" if r['year'] else ""
+            year_str = f" ({r['year']})" if r["year"] else ""
             print(f"  {i}. {r['title']}{year_str}")
             print(f"     {r['url']}")
-        
+
         if args.search:
             return  # Search only mode
 
         # Download first result
-        print(f"\n📥 Downloading first result...")
+        print("\n📥 Downloading first result...")
         info = dl.get_download_url(results[0]["url"])
         if args.info:
             print(json.dumps(info, indent=2))

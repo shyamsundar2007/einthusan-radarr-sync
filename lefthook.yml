@@ -1,0 +1,16 @@
+# Install once per clone: uv run lefthook install
+pre-commit:
+  piped: true
+  jobs:
+    - name: lint
+      glob: '*.py'
+      run: uv run ruff check --fix {staged_files}
+      stage_fixed: true
+    - name: format
+      glob: '*.py'
+      run: uv run ruff format {staged_files}
+      stage_fixed: true
+pre-push:
+  jobs:
+    - name: check
+      run: ./check.sh

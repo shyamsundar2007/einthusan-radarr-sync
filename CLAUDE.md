@@ -22,6 +22,13 @@ Each Python script has a matching bash wrapper (`einthusan-dl`, `einthusan-login
 
 There are no automated tests, lint configs, or CI. Verify changes by running the relevant script directly against real (or dry-run) data.
 
+## Checks
+
+`./check.sh` is the one gate: format, lint (ruff), types (mypy strict). It never edits files.
+lefthook runs it on `git push` and fixes staged files on commit; install the hooks once per
+clone with `uv run lefthook install`.
+There are no tests, so also run the script you changed (`--dry-run`, `--search` or `--info`).
+
 ## Architecture
 
 Three independent scripts that chain together via subprocess calls, not imports:

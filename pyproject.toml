@@ -15,3 +15,24 @@ login = ["playwright"]
 einthusan-dl = "einthusan_dl:main"
 einthusan-login = "einthusan_login:main"
 einthusan-radarr-sync = "einthusan_radarr_sync:main"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP", "B", "C4", "SIM"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+warn_unreachable = true
+
+[dependency-groups]
+dev = [
+    "lefthook>=2.3.3",
+    "mypy>=2.5.0",
+    "ruff>=0.17.8",
+    "types-requests>=2.33.0.20261030",
+]
